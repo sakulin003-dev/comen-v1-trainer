@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тренажёр ИВЛ COMEN V1</title>
+<meta name="description" content="Учебный веб-тренажёр аппарата ИВЛ COMEN V1: симулятор, сценарии, викторина и справочник по руководству пользователя.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="appbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 17h6l3-9 5 17 4-12 2 4h8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div><div class="brand-name">Тренажёр ИВЛ COMEN V1</div><div class="brand-sub">Инструктаж медицинского персонала</div></div>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Разделы">
+    <button class="tab is-active" role="tab" data-view="sim" aria-selected="true">Симулятор</button>
+    <button class="tab" role="tab" data-view="scen" aria-selected="false">Сценарии</button>
+    <button class="tab" role="tab" data-view="quiz" aria-selected="false">Викторина</button>
+    <button class="tab" role="tab" data-view="ref" aria-selected="false">Справочник</button>
+  </nav>
+  <div class="appbar-right">
+    <button id="btn-sound" class="chip-btn" aria-pressed="true" title="Звук тревог">Звук: вкл</button>
+  </div>
+</header>
+
+<div class="notice">Учебная модель. Параметры и тревоги основаны на руководстве пользователя COMEN V1/V1A, физиология и часть пороговых значений упрощены. Перед работой с реальным аппаратом изучите оригинальное руководство.</div>
+
+<main>
+  <!-- ============ СИМУЛЯТОР ============ -->
+  <section id="view-sim" class="view is-active">
+    <div class="sim-grid">
+      <div class="device-col">
+        <div class="device-display-tools" role="group" aria-label="Режим просмотра аппарата"><span>Экран аппарата</span><button type="button" class="device-view-btn is-active" data-device-view="fit" aria-pressed="true">Вместить</button><button type="button" class="device-view-btn" data-device-view="scroll" aria-pressed="false">Крупнее · прокрутка</button></div>
+        <div class="device-fit" id="device-fit">
+          <div class="device-stage" id="device-stage"><div class="device" id="device">
+            <div class="dev-head">
+              <div class="lamp" id="lamp" aria-label="Индикатор тревоги"></div>
+              <div class="dev-logo">COMEN&nbsp;<b>V1</b></div>
+              <div class="dev-sub">Emergency &amp; Transport Ventilator</div>
+              <div class="lock-led" id="lock-led" title="Блокировка экрана"></div>
+            </div>
+            <div class="screen" id="screen">
+              <div id="scr-main"></div>
+              <div id="scr-dialog" class="dialog-layer" hidden></div>
+              <div id="scr-toast" class="toast" hidden></div>
+            </div>
+            <div class="dev-keys" id="dev-keys">
+              <button class="hk hk-power" data-hard="power" aria-label="Power / Standby"><span class="hk-ico"><svg class="hk-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span><span class="hk-lbl">Power<br>Standby</span></button>
+              <button class="hk" data-hard="lock" aria-label="Screen Lock"><span class="hk-ico"><svg class="hk-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><span class="hk-lbl">Screen<br>Lock</span></button>
+              <button class="hk" data-hard="manual" aria-label="Manual Ventilation / Inspiration Hold"><span class="hk-ico">◖◗</span><span class="hk-lbl">Manual<br>Insp Hold</span></button>
+              <button class="hk" data-hard="o2" aria-label="Oxygen Enrichment / Suction"><span class="hk-ico">O₂↑</span><span class="hk-lbl">O₂ enrich<br>Suction</span></button>
+              <button class="hk" data-hard="mute" aria-label="Alarm Audio Paused"><span class="hk-ico"><svg class="hk-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16V11a7 7 0 0 1 12-4.9M19 11v5l2 2H3l2-2M10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="hk-lbl">Alarm<br>Audio Pause</span></button>
+              <div class="knob-wrap">
+                <div class="knob" id="knob" tabindex="0" role="slider" aria-label="Поворотная ручка: колесо мыши — вращение, клик — нажатие">
+                  <div class="knob-mark" id="knob-mark"></div>
+                </div>
+                <div class="knob-btns"><button data-knob="-1" aria-label="Влево">⟲</button><button data-knob="0" aria-label="Нажать">●</button><button data-knob="1" aria-label="Вправо">⟳</button></div>
+              </div>
+            </div>
+          </div>
+          </div>
+        </div>
+        <p class="hint-line">Подсказка: колесо мыши над ручкой вращает её, клик по ручке — нажатие. Аппаратные кнопки работают и при блокировке экрана.</p>
+      </div>
+
+      <aside class="side-col" id="side-col">
+        <section class="card patient-monitor-card" id="card-patient"></section>
+        <section class="card" id="card-scenario"></section>
+        <section class="card" id="card-lung"></section>
+        <section class="card" id="card-faults"></section>
+        <section class="card" id="card-bedside"></section>
+        <section class="card" id="card-log"></section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ СЦЕНАРИИ ============ -->
+  <section id="view-scen" class="view"><div class="wrap" id="scen-root"></div></section>
+
+  <!-- ============ ВИКТОРИНА ============ -->
+  <section id="view-quiz" class="view"><div class="wrap" id="quiz-root"></div></section>
+
+  <!-- ============ СПРАВОЧНИК ============ -->
+  <section id="view-ref" class="view"><div class="wrap" id="ref-root"></div></section>
+</main>
+
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/patient.js"></script>
+<script src="js/patient-monitor.js"></script>
+<script src="js/screen.js"></script>
+<script src="js/panels.js"></script>
+<script src="js/scenarios.js"></script>
+<script src="js/quiz.js"></script>
+<script src="js/reference.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

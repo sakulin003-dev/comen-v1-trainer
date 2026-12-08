@@ -213,7 +213,7 @@
   // MVP 0.5: самостоятельные задания без кнопок физических манипуляций.
   // Физическое устранение неисправности выполняет виртуальная бригада после
   // подтверждения причины обучаемым на аппарате; это НЕ тренировка реанимационных действий.
-  const MVP_IDS = ['prep', 'newpatient', 'alarms05', 'disconnect05', 'pressure05'];
+  const MVP_IDS = ['prep', 'newpatient', 'alarms05', 'disconnect05', 'pressure05', 'oxygen05'];
   SCENARIOS.push({
     id:'alarms05', title:'Пределы тревог', level:'Базовый', minutes:5,
     briefing:'Аппарат вентилирует учебного взрослого пациента. Откройте настройки тревог, используйте автоматическую настройку и проверьте предел давления.',
@@ -233,7 +233,7 @@
       setup(d){ready(d);d.startQuick(70);run(d,20);d.alarms={};},
       steps:[
         {text:'Наблюдайте за монитором в течение 5 секунд.',wait:5,onDone(d,c){c.mem.faultAt=d.clock;d.setFault(fault,true);}},
-        {text:'Откройте список тревог аппарата и изучите сообщение.',hint:'Нажмите на верхнюю строку тревог.',check:(d,c)=>c.didAfter(/Открыт список тревог/,c.mem.faultAt),onDone(d,c){c.mem.reviewedAt=d.clock;d.addLog('sys','Виртуальная бригада уведомлена; начато устранение неисправности.');}},
+        {text:'Дождитесь сообщения о неисправности, откройте список тревог аппарата и изучите его.',hint:'Нажмите на верхнюю строку тревог.',check:(d,c)=> (fault!=='o2Lost' || !!d.alarms.O2_SUPPLY) && c.didAfter(/Открыт список тревог/,c.mem.faultAt),onDone(d,c){c.mem.reviewedAt=d.clock;d.addLog('sys','Виртуальная бригада уведомлена; начато устранение неисправности.');}},
         {text:'Контролируйте параметры аппарата и виртуального пациента; дождитесь восстановления вентиляции.',hint:'Виртуальная бригада устраняет причину автоматически после ознакомления с тревогой.',check:(d,c)=>!d.faults[fault]&&d.mon.tve>150},
       ],
       traps:[{id:'unreviewed',critical:true,text:'Неисправность не была распознана до завершения задания.',test:(d,c)=>!!c.mem.faultAt && d.clock-c.mem.faultAt>60 && !c.mem.reviewedAt}],
@@ -244,11 +244,13 @@
   SCENARIOS.push(emergencyScenario('disconnect05','Отсоединение контура: тревога','disc','контур восстановлен'));
   SCENARIOS.push(emergencyScenario('pressure05','Высокое давление: окклюзия','kink','проходимость контура восстановлена'));
 
+  SCENARIOS.push(emergencyScenario('oxygen05','Потеря подачи O₂','o2Lost','подача кислорода восстановлена'));
+
   /* ---------- отчёт по попытке: независимая от DOM функция ---------- */
   function buildAttemptReport(a) {
     if (!a || !a.done) return '';
     const lines = [
-      'COMEN V1 1.3 — учебный отчёт (демонстрационная модель)',
+      'COMEN V1 1.4 — учебный отчёт (демонстрационная модель)',
       'Медицинская экспертиза не завершена; зачёт относится только к симуляции.',
       'Сценарий: ' + a.def.title,
       'Результат: ' + (a.passed ? 'ЗАЧЁТ' : 'НЕЗАЧЁТ'),
@@ -305,6 +307,7 @@
       };
       d.addLog('sys', 'Сценарий: ' + def.title);
       this.enter();
+      d.emit('change');
       this.emit();
     }
     enter() {

@@ -5,9 +5,13 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+  const experimentalNote = message => message
+    ? '<p class="experimental-note">Требует проверки: ' + esc(message) + '</p>'
+    : '';
+
   const SECTIONS = [
     ['start', 'Запуск'], ['keys', 'Кнопки'], ['modes', 'Режимы'], ['alarms', 'Тревоги'],
-    ['params', 'Параметры'], ['tools', 'Инструменты'], ['power', 'Питание'], ['safety', 'Безопасность'],
+    ['params', 'Параметры'], ['tools', 'Инструменты'], ['power', 'Питание'], ['safety', 'Безопасность'], ['beta', 'Вопросы эксперту'],
   ];
 
   class Reference {
@@ -31,7 +35,7 @@
         '<button type="button" data-rs="' + k + '" class="' + (k === this.sec ? 'is-active' : '') + '" aria-pressed="' + (k === this.sec) + '">' + l + '</button>').join('') + '</nav>';
       this.root.innerHTML = '<h2 class="page-h">Справочник</h2>' + nav + '<div id="ref-body"></div>';
       const body = $('#ref-body');
-      const fn = { start: 'secStart', keys: 'secKeys', modes: 'secModes', alarms: 'secAlarms', params: 'secParams', tools: 'secTools', power: 'secPower', safety: 'secSafety' }[this.sec];
+      const fn = { start: 'secStart', keys: 'secKeys', modes: 'secModes', alarms: 'secAlarms', params: 'secParams', tools: 'secTools', power: 'secPower', safety: 'secSafety', beta: 'secBeta' }[this.sec];
       body.innerHTML = this[fn]();
       if (this.sec === 'alarms') this.renderAlarms();
     }
@@ -44,9 +48,9 @@
       const R = D.REFERENCE;
       return '<h3 class="card-h2">Порядок подготовки к работе</h3><ol class="ref-ol">' + R.startup.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' +
         '<h3 class="card-h2">Пункты System Check</h3><ul class="ref-ul">' + R.sysCheckItems.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' +
-        '<h3 class="card-h2">Значения по умолчанию</h3>' + this.kv(R.defaults) +
+        '<h3 class="card-h2">Значения по умолчанию</h3>' + this.kv(R.defaults) + experimentalNote(D.EXPERIMENTAL.patientSetup) +
         '<h3 class="card-h2">Пределы тревог по умолчанию</h3>' + this.kv(R.alarmDefaults) +
-        '<h3 class="card-h2">Автоматические пределы</h3>' + this.kv(R.autoLimits);
+        '<h3 class="card-h2">Автоматические пределы</h3>' + this.kv(R.autoLimits) + experimentalNote(D.EXPERIMENTAL.autoLimits);
     }
     secKeys() { return '<h3 class="card-h2">Аппаратные кнопки</h3>' + this.kv(D.REFERENCE.keys); }
     secTools() { return '<h3 class="card-h2">Инструменты</h3>' + this.kv(D.REFERENCE.tools); }
@@ -56,7 +60,7 @@
     secModes() {
       return '<div class="ref-modes">' + Object.keys(D.MODES).map(k => {
         const m = D.MODES[k];
-        return '<article class="ref-mode"><h3>' + esc(k) + '</h3><p class="ref-ru">' + esc(m.ru) + '</p><p>' + esc(m.desc) + '</p>' +
+        return '<article class="ref-mode"><h3>' + esc(k) + '</h3><p class="ref-ru">' + esc(m.ru) + '</p><p>' + esc(m.desc) + '</p>' + experimentalNote(D.EXPERIMENTAL.modes[k]) +
           '<p class="ref-params">Параметры: ' + m.params.map(p => '<span class="pill">' + esc(D.PARAMS[p] ? D.PARAMS[p].label : p) + '</span>').join(' ') + '</p></article>';
       }).join('') + '</div>';
     }
@@ -71,10 +75,17 @@
         let def = '—';
         if (p.def != null) def = D.formatParam(p, p.def);
         if (['tv', 'f', 'tinsp', 'exp', 'tvapnea', 'fapnea', 'apneaTinsp'].includes(k)) def = 'По IBW';
-        return '<tr><th scope="row">' + esc(p.label) + '</th><td>' + esc(p.ru) + '</td><td>' + esc(range) + (p.unit ? ' ' + esc(p.unit) : '') + '</td><td>' + esc(def) + '</td></tr>';
+        return '<tr><th scope="row">' + esc(p.label) + '</th><td>' + esc(p.ru) + experimentalNote(D.EXPERIMENTAL.params[k]) + '</td><td>' + esc(range) + (p.unit ? ' ' + esc(p.unit) : '') + '</td><td>' + esc(def) + '</td></tr>';
       }).join('');
       return '<h3 class="card-h2">Параметры вентиляции</h3><div class="tbl-wrap"><table class="ref-tbl wide"><thead><tr><th>Параметр</th><th>Название</th><th>Диапазон</th><th>По умолч.</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
         '<p class="page-p">Таблица показывает доступные настройки тренажёра. Источники технической сверки: COMEN V1/V1A, стр. 8-2–8-3 и III-9–III-12. Параметры, требующие уточнения, перечислены в документации проекта.</p>';
+    }
+
+    secBeta() {
+      return '<h3 class="card-h2">Вопросы для стендовой проверки</h3>' +
+        experimentalNote(D.EXPERIMENTAL.missing) +
+        experimentalNote(D.EXPERIMENTAL.monitoring) +
+        '<p><a href="docs/expert-checklist.md">Скачать чек-лист эксперта (Markdown)</a></p>';
     }
 
     secAlarms() {

@@ -11,8 +11,8 @@ with sync_playwright() as pw:
     page.on("response", lambda r: errors.append(str(r.status)+" "+r.url) if r.status>=400 else None)
     base = os.environ.get("COMEN_URL", "http://127.0.0.1:3000/")
     page.goto(base)
-    expect(page.locator(".notice")).to_contain_text("медицинская экспертиза не завершена")
-    expect(page.locator(".notice")).to_contain_text("1.5")
+    expect(page.locator(".notice")).to_contain_text("Медицинская экспертиза не завершена")
+    expect(page.locator(".notice")).to_contain_text("1.5-beta · Экспериментальная сборка")
     def ev(code): return page.evaluate(code)
     def advance(seconds):
         page.evaluate("""seconds => {
@@ -35,7 +35,7 @@ with sync_playwright() as pw:
         file=download.value
         assert file.suggested_filename==f"COMEN_V1_{id}_report.txt"
         report=Path(file.path()).read_text(encoding="utf-8-sig")
-        assert all(t in report for t in ("COMEN V1 1.5","Медицинская экспертиза не завершена","ЗАЧЁТ",f'{a["score"]}/100'))
+        assert all(t in report for t in ("COMEN V1 1.5-beta","Медицинская экспертиза не завершена","ЗАЧЁТ",f'{a["score"]}/100'))
         assert report.count("[ВЫПОЛНЕНО]")==len(a["steps"])
         print(id, a, "TXT OK",flush=True)
     failures=[]
@@ -72,13 +72,19 @@ with sync_playwright() as pw:
         advance(.5)
         click("close")
         set_param("o2",60)
-    def auto():
+    def alarm_settings():
         click("limits")
         advance(.5)
-        before=ev("structuredClone(CV1.app.dev.lim)")
+        expect(page.locator("#scr-dialog .experimental-note")).to_contain_text("ftotal")
+        before = ev("structuredClone(CV1.app.dev.lim)")
         click("autolim")
-        after=ev("CV1.app.dev.lim")
-        assert before!=after and 35<=after["pawHigh"]<=60 and after["tveLow"]<after["tveHigh"]
+        after = ev("CV1.app.dev.lim")
+        assert before != after and 35 <= after["pawHigh"] <= 60 and after["tveLow"] < after["tveHigh"]
+        advance(1)
+        assert not ev("CV1.app.runner.active.done"), "Auto cannot complete the manual exercise"
+        while ev("CV1.app.dev.lim.pawHigh") != 40:
+            direction = 1 if ev("CV1.app.dev.lim.pawHigh") < 40 else -1
+            click(f"limit:pawHigh:{direction}")
         advance(1)
     def newpatient():
         click("newpatient")
@@ -88,8 +94,7 @@ with sync_playwright() as pw:
         click("np:go")
         advance(1)
         for key,value in (("dpinsp",12),("peep",5),("f",14),("o2",40)): set_param(key,value)
-        advance(90)
-        auto()
+        click("limits")
         for _ in range(ev("CV1.app.dev.lim.pawHigh")-30): click("limit:pawHigh:-1")
         click("close")
         advance(20)
@@ -115,17 +120,32 @@ with sync_playwright() as pw:
         assert ev("CV1.app.patient.vitals.spo2")>low
     test("prep",prep)
     test("newpatient",newpatient)
-    test("alarms05",auto)
+    test("alarms05",alarm_settings)
     for id,fault,state in (("disconnect05","disc","Разъединение контура"),("pressure05","kink","Повышенное сопротивление"),("oxygen05","o2Lost","Проблема подачи кислорода")):
         test(id,lambda: emergency(fault,state))
     page.goto(base)
     page.locator('[data-view="ref"]').click()
     page.locator('[data-rs="params"]').click()
     expect(page.locator("#ref-body")).to_contain_text("Apnea Tinsp")
+    expect(page.locator("#ref-body")).to_contain_text("Требует проверки")
+    page.locator('[data-rs="beta"]').click()
+    checklist = page.locator('a[href="docs/expert-checklist.md"]')
+    expect(checklist).to_be_visible()
+    assert page.request.get(base + checklist.get_attribute("href")).ok
     page.locator('[data-view="quiz"]').click()
-    page.locator('[data-qz="start"]').first.click()
-    page.locator('[data-qz="opt"]').first.click()
-    expect(page.locator('[data-qz="next"]')).to_be_visible()
+    page.locator('[data-qz="start"]').last.click()
+    unconfirmed = ("апноэ-вентиляц", "F-Trig", "Tapnea", "верхний предел Paw рекомендуется", "IBW 25 кг")
+    for question_number in range(60):
+        if page.locator('[data-qz="menu"]:visible').count():
+            break
+        question = page.locator(".qz-q").inner_text()
+        assert not any(term.casefold() in question.casefold() for term in unconfirmed), question
+        page.locator('[data-qz="opt"]').first.click()
+        page.locator('[data-qz="next"]').click()
+    else:
+        raise AssertionError("Full quiz did not finish")
+    assert question_number >= 20
+    print(f"Full quiz: {question_number} questions, pending topics excluded", flush=True)
 
     page.goto(base)
     page.set_viewport_size({"width": 1050, "height": 580})
@@ -144,7 +164,10 @@ with sync_playwright() as pw:
     click("mode")
     click("mode-pick:CPAP/PSV")
     click("mode-ok")
-    expect(page.locator('[data-act="param:apneaTinsp"]')).to_be_visible()
+    expect(page.locator('[data-act="param:apneaTinsp"] .experimental-mark')).to_be_visible()
+    click("param:apneaTinsp")
+    expect(page.locator("#scr-dialog .experimental-note")).to_contain_text("Apnea I:E")
+    click("close")
     print("Desktop resize and mode-specific controls OK", flush=True)
 
     mobile=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,device_scale_factor=3)

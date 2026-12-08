@@ -578,3 +578,7 @@ body.guided-scenario #card-lung,body.guided-scenario #card-faults,body.guided-sc
 .device-fit { position:relative; width:100%; min-width:0; max-width:100%; overflow:hidden; scrollbar-width:thin; }
 .device-stage { position:relative; display:block; margin:0; padding:0; overflow:visible; max-width:none; min-width:0; }
 .device-stage > .device { position:absolute; top:0; left:0; width:940px; max-width:none; box-sizing:content-box; margin:0; }
+
+.beta-notice { background: #422817; color: #fff0d3; border-block: 1px solid #d88a3d; }
+.experimental-mark { color: #ffd18a; font-weight: 700; }
+.experimental-note { padding: .5em .7em; background: #372b20; color: #ffe4bb; border-inline-start: 3px solid #d88a3d; }

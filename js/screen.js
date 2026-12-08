@@ -7,9 +7,15 @@
   'use strict';
   const CV1 = (G.CV1 = G.CV1 || {});
   const D = CV1.DATA, E = CV1.ENGINE;
-  const { PARAMS, MODES, ALARMS, PRI, LIMIT_DEFS, LIMIT_VALUES, nextValue } = D;
+  const { PARAMS, MODES, ALARMS, PRI, LIMIT_DEFS, LIMIT_VALUES, nextValue, EXPERIMENTAL } = D;
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const experimentalNote = message => message
+    ? '<p class="experimental-note">Требует проверки: ' + esc(message) + '</p>'
+    : '';
+  const experimentalMark = message => message
+    ? ' <span class="experimental-mark" title="' + esc(message) + '" aria-label="Требует проверки">*</span>'
+    : '';
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
   const MON_CELLS = [
@@ -404,10 +410,10 @@
       const keys = this.paramKeys();
       let extra = '';
       if (d.mode === 'PRVC' || d.mode === 'PRVC-SIMV') extra = '<small>ΔP ≈ ' + d.prvc.dp.toFixed(1) + '</small>';
-      let h = '<button class="mode-key" data-act="mode"><span class="mk-l">Режим</span><b>' + d.mode + '</b>' + extra + '</button><div class="pkeys">';
+      let h = '<button class="mode-key" data-act="mode"><span class="mk-l">Режим</span><b>' + d.mode + experimentalMark(EXPERIMENTAL.modes[d.mode]) + '</b>' + extra + '</button><div class="pkeys">';
       keys.forEach((k, i) => {
         const p = PARAMS[k];
-        h += '<button class="pkey' + (i === this.focus ? ' is-focus' : '') + '" data-act="param:' + k + '"><span class="pk-l">' + p.label + '</span><span class="pk-v">' + esc(d.fmtParam(k, d.set[k])) + '</span><span class="pk-u">' + esc(p.bool ? '' : p.unit) + '</span></button>';
+        h += '<button class="pkey' + (i === this.focus ? ' is-focus' : '') + '" data-act="param:' + k + '"><span class="pk-l">' + p.label + experimentalMark(EXPERIMENTAL.params[k]) + '</span><span class="pk-v">' + esc(d.fmtParam(k, d.set[k])) + '</span><span class="pk-u">' + esc(p.bool ? '' : p.unit) + '</span></button>';
       });
       putLive(box, h + '</div>');
     }
@@ -445,18 +451,18 @@
           html = '<div class="dl dl-sm">' + head(p.label + ' — ' + esc(p.ru)) + '<div class="dl-b center">' +
             (p.bool ? '<button class="toggle ' + (st.val ? 'on' : '') + '" data-act="param-toggle">' + (st.val ? 'Вкл' : 'Выкл') + '</button>'
               : '<div class="stepper"><button class="step" data-act="param-step:-1" aria-label="Меньше">−</button><div class="step-v"><b>' + esc(d.fmtParam(st.key, st.val)) + '</b><small>' + esc(p.unit) + '</small></div><button class="step" data-act="param-step:1" aria-label="Больше">+</button></div>') +
-            '<div class="dl-note">' + (range ? 'Диапазон: ' + esc(range) : '') + '</div></div><div class="dl-f"><button class="btn" data-act="close">Отмена</button><button class="btn primary" data-act="param-ok">Подтвердить (ручка)</button></div></div>';
+            experimentalNote(EXPERIMENTAL.params[st.key]) + '<div class="dl-note">' + (range ? 'Диапазон: ' + esc(range) : '') + '</div></div><div class="dl-f"><button class="btn" data-act="close">Отмена</button><button class="btn primary" data-act="param-ok">Подтвердить (ручка)</button></div></div>';
           break;
         }
         case 'mode': {
           let g = '';
           Object.keys(MODES).forEach(m => { g += '<button class="mbtn' + (st.sel === m ? ' sel' : '') + (d.mode === m ? ' cur' : '') + '" data-act="mode-pick:' + m + '"><b>' + m + '</b></button>'; });
-          html = '<div class="dl">' + head('Режим вентиляции') + '<div class="dl-b"><div class="mgrid">' + g + '</div><div class="mdesc"><b>' + st.sel + '</b> — ' + esc(MODES[st.sel].ru) + '<p>' + esc(MODES[st.sel].desc) + '</p></div></div><div class="dl-f"><button class="btn" data-act="close">Отмена</button><button class="btn primary" data-act="mode-ok">Применить режим</button></div></div>';
+          html = '<div class="dl">' + head('Режим вентиляции') + '<div class="dl-b"><div class="mgrid">' + g + '</div><div class="mdesc"><b>' + st.sel + '</b> — ' + esc(MODES[st.sel].ru) + '<p>' + esc(MODES[st.sel].desc) + '</p>' + experimentalNote(EXPERIMENTAL.modes[st.sel]) + '</div></div><div class="dl-f"><button class="btn" data-act="close">Отмена</button><button class="btn primary" data-act="mode-ok">Применить режим</button></div></div>';
           break;
         }
         case 'quick': {
           const q = E.QUICK;
-          html = '<div class="dl">' + head('Quick Vent — экстренный запуск') + '<div class="dl-b"><p class="dl-note">Режим PRVC, мужской пол, O₂ 50 %, PEEP 3 смH₂O, I:E 1:2, TVe/IBW 7 мл/кг. Выберите ближайшую массу тела (IBW).</p><div class="qgrid">' +
+          html = '<div class="dl">' + head('Quick Vent — экстренный запуск') + '<div class="dl-b">' + experimentalNote(EXPERIMENTAL.patientSetup) + '<p class="dl-note">Режим PRVC, мужской пол, O₂ 50 %, PEEP 3 смH₂O, I:E 1:2. Выберите ближайшую массу тела (IBW).</p><div class="qgrid">' +
             [70, 25, 10].map(k => '<button class="qbtn" data-act="quickgo:' + k + '"><b>IBW ' + k + ' кг</b><span>TV ' + q[k].tv + ' мл</span><span>f ' + q[k].f + '/мин</span><small>' + { adult: 'Взрослый', pediatric: 'Ребёнок', infant: 'Младенец' }[q[k].ptype] + '</small></button>').join('') +
             '</div><p class="dl-note">Другие режимы доступны только через New Patient.</p></div><div class="dl-f"><button class="btn" data-act="close">Отмена</button></div></div>';
           break;
@@ -465,19 +471,19 @@
           const pt = st.ptype || E.ptypeFor(st.ibw);
           const ok = { adult: st.ibw >= 10, pediatric: st.ibw <= 35, infant: st.ibw <= 15 };
           let mg = ''; Object.keys(MODES).forEach(m => { mg += '<button class="mbtn sm' + (st.mode === m ? ' sel' : '') + '" data-act="np:mode:' + m + '">' + m + '</button>'; });
-          html = '<div class="dl">' + head('New Patient') + '<div class="dl-b">' +
+          html = '<div class="dl">' + head('New Patient') + '<div class="dl-b">' + experimentalNote(EXPERIMENTAL.patientSetup) + experimentalNote(EXPERIMENTAL.modes[st.mode]) +
             '<div class="frow"><label>Режим</label><div class="mgrid sm">' + mg + '</div></div>' +
             '<div class="frow"><label>Пол</label><div class="seg"><button class="' + (st.sex === 'm' ? 'sel' : '') + '" data-act="np:sex:m">Мужской</button><button class="' + (st.sex === 'f' ? 'sel' : '') + '" data-act="np:sex:f">Женский</button></div></div>' +
             '<div class="frow"><label>Рост, см</label><div class="mini-step"><button data-act="np:h:-10">−10</button><button data-act="np:h:-1">−</button><b>' + st.height + '</b><button data-act="np:h:1">+</button><button data-act="np:h:10">+10</button></div></div>' +
             '<div class="frow"><label>IBW, кг</label><div class="mini-step"><button data-act="np:ibw:-1">−</button><b>' + st.ibw.toFixed(1) + '</b><button data-act="np:ibw:1">+</button></div><small class="dl-note">Рост 30–250 см, IBW 3–139 кг</small></div>' +
             '<div class="frow"><label>Тип пациента</label><div class="seg">' +
             ['adult', 'pediatric', 'infant'].map(t => '<button class="' + (pt === t ? 'sel' : '') + (ok[t] ? '' : ' dis') + '" data-act="np:ptype:' + t + '">' + { adult: 'Adult', pediatric: 'Pediatric', infant: 'Infant' }[t] + '</button>').join('') + '</div></div>' +
-            '<p class="dl-note">Расчётные стартовые значения: TV ' + E.tvFor(st.ibw) + ' мл (7 мл/кг), f ' + E.fFor(st.ibw) + '/мин. Проверьте рост и IBW: неверное значение даёт неверные TV и f.</p></div>' +
+            '<p class="dl-note">Стартовые значения учебной модели: TV ' + E.tvFor(st.ibw) + ' мл (7 мл/кг), f ' + E.fFor(st.ibw) + '/мин. Проверьте рост и IBW: неверное значение даёт неверные TV и f.</p></div>' +
             '<div class="dl-f"><button class="btn" data-act="close">Отмена</button><button class="btn primary" data-act="np:go">Start Ventilation</button></div></div>';
           break;
         }
         case 'patient': {
-          html = '<div class="dl dl-sm">' + head('Same Patient — данные пациента') + '<div class="dl-b">' +
+          html = '<div class="dl dl-sm">' + head('Same Patient — данные пациента') + '<div class="dl-b">' + experimentalNote(EXPERIMENTAL.patientSetup) +
             '<div class="frow"><label>Пол</label><div class="seg"><button class="' + (st.sex === 'm' ? 'sel' : '') + '" data-act="pt:sex:m">Мужской</button><button class="' + (st.sex === 'f' ? 'sel' : '') + '" data-act="pt:sex:f">Женский</button></div></div>' +
             '<div class="frow"><label>Рост, см</label><div class="mini-step"><button data-act="pt:h:-10">−10</button><button data-act="pt:h:-1">−</button><b>' + st.height + '</b><button data-act="pt:h:1">+</button><button data-act="pt:h:10">+10</button></div></div>' +
             '<div class="frow"><label>IBW</label><b>' + st.ibw.toFixed(1) + ' кг</b></div>' +
@@ -493,10 +499,10 @@
             rows += '<div class="lrow"><div class="l-n"><b>' + def.label + '</b><small>' + def.ru + '</small></div><div class="mini-step"><button data-act="limit:' + def.key + ':-1">−</button><b class="' + (v == null ? 'off' : '') + '">' + val + '</b><button data-act="limit:' + def.key + ':1">+</button></div><span class="l-u">' + def.unit + '</span>' +
               (def.off ? '<button class="chipbtn ' + (v == null ? 'on' : '') + '" data-act="limit:' + def.key + ':off">OFF</button>' : '<span></span>') + '</div>';
           });
-          html = '<div class="dl dl-wide">' + head('Пределы тревог') + '<div class="dl-b">' + rows +
+          html = '<div class="dl dl-wide">' + head('Пределы тревог') + '<div class="dl-b">' + experimentalNote(EXPERIMENTAL.autoLimits) + rows +
             '<div class="lrow"><div class="l-n"><b>Громкость</b><small>Тревоги, 1–10 (по умолч. 6)</small></div><div class="mini-step"><button data-act="vol:-1">−</button><b>' + d.alarmVol + '</b><button data-act="vol:1">+</button></div><span class="l-u"></span><span></span></div>' +
             '<p class="dl-note">Если нижний предел или TV-пределы установлены в OFF, соответствующая физиологическая тревога подаваться не будет.</p></div>' +
-            '<div class="dl-f"><button class="btn" data-act="deflim">По умолчанию</button><button class="btn" data-act="autolim">Авто</button><button class="btn primary" data-act="close">Готово</button></div></div>';
+            '<div class="dl-f"><button class="btn" data-act="deflim">По умолчанию</button><button class="btn" data-act="autolim">Авто <span class="experimental-mark" aria-label="Требует проверки">*</span></button><button class="btn primary" data-act="close">Готово</button></div></div>';
           break;
         }
         case 'alarmlist': {

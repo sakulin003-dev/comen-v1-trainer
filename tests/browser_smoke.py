@@ -1,0 +1,171 @@
+"""Smoke-test a running COMEN Trainer using Chromium and Python Playwright."""
+
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH", "/usr/bin/chromium"))
+    page = browser.new_page(viewport={"width":1440,"height":920}, accept_downloads=True)
+    errors = []
+    page.on("pageerror",lambda e: errors.append(str(e)))
+    page.on("response", lambda r: errors.append(str(r.status)+" "+r.url) if r.status>=400 else None)
+    base = os.environ.get("COMEN_URL", "http://127.0.0.1:3000/")
+    page.goto(base)
+    expect(page.locator(".notice")).to_contain_text("медицинская экспертиза не завершена")
+    expect(page.locator(".notice")).to_contain_text("1.5")
+    def ev(code): return page.evaluate(code)
+    def advance(seconds):
+        page.evaluate("""seconds => {
+          const {dev,patient,screen,runner,patientMonitor}=CV1.app;
+          for(let n=0;n<seconds*4;n++){dev.update(.25);patient.step(.25);screen.frame(.25);runner.tick();}
+          patientMonitor.render();
+        }""", seconds)
+    def click(act): page.locator(f'[data-act="{act}"]:visible').first.click()
+    def start(id):
+        page.locator('[data-view="scen"]').click()
+        expect(page.locator('[data-sc="start"]')).to_have_count(6)
+        page.locator(f'[data-sc="start"][data-id="{id}"]').click()
+        expect(page.locator("#view-sim")).to_have_class("view is-active")
+        advance(.5)
+    def finish(id):
+        a=ev("(()=>{const a=CV1.app.runner.active;return {i:a.i,done:a.done,passed:a.passed,score:a.score,steps:a.stepDone,mistakes:a.mistakes}})()")
+        assert a["done"] and a["passed"] and all(s=="ok" for s in a["steps"]), (id,a)
+        with page.expect_download() as download:
+            page.locator('[data-sc="export"]').click()
+        file=download.value
+        assert file.suggested_filename==f"COMEN_V1_{id}_report.txt"
+        report=Path(file.path()).read_text(encoding="utf-8-sig")
+        assert all(t in report for t in ("COMEN V1 1.5","Медицинская экспертиза не завершена","ЗАЧЁТ",f'{a["score"]}/100'))
+        assert report.count("[ВЫПОЛНЕНО]")==len(a["steps"])
+        print(id, a, "TXT OK",flush=True)
+    failures=[]
+    def test(id, fn):
+        try:
+            page.goto(base)
+            start(id)
+            fn()
+            finish(id)
+        except Exception as e:
+            print("FAIL",id,repr(e),ev("JSON.stringify({a:CV1.app.runner.active?.i, alarms:Object.keys(CV1.app.dev.alarms), mon:CV1.app.dev.mon, lim:CV1.app.dev.lim, logs:CV1.app.dev.logs.slice(0,8)})"),flush=True)
+            failures.append(id)
+    def set_param(key, target):
+        click("param:"+key)
+        for _ in range(100):
+            value=ev("CV1.app.screen.dlg.state.val")
+            if value==target: break
+            click("param-step:1" if value<target else "param-step:-1")
+        assert ev("CV1.app.screen.dlg.state.val")==target
+        click("param-ok")
+        advance(.5)
+    def prep():
+        page.locator('[data-hard="power"]').click()
+        advance(4)
+        click("syscheck")
+        click("chk-continue")
+        advance(40)
+        expect(page.locator(".overall")).to_have_text("Итог: Passed")
+        click("chk-close")
+        click("quick")
+        click("quickgo:70")
+        advance(1)
+        click("limits")
+        advance(.5)
+        click("close")
+        set_param("o2",60)
+    def auto():
+        click("limits")
+        advance(.5)
+        before=ev("structuredClone(CV1.app.dev.lim)")
+        click("autolim")
+        after=ev("CV1.app.dev.lim")
+        assert before!=after and 35<=after["pawHigh"]<=60 and after["tveLow"]<after["tveHigh"]
+        advance(1)
+    def newpatient():
+        click("newpatient")
+        click("np:sex:f")
+        click("np:h:-10")
+        click("np:mode:P-A/C")
+        click("np:go")
+        advance(1)
+        for key,value in (("dpinsp",12),("peep",5),("f",14),("o2",40)): set_param(key,value)
+        advance(90)
+        auto()
+        for _ in range(ev("CV1.app.dev.lim.pawHigh")-30): click("limit:pawHigh:-1")
+        click("close")
+        advance(20)
+        click("tools")
+        hold=page.locator('[data-hold="insp"]')
+        hold.hover()
+        page.mouse.down()
+        advance(4)
+        page.mouse.up()
+        advance(2)
+    def emergency(fault, state):
+        initial=ev("CV1.app.patient.vitals.spo2")
+        advance(13)
+        assert ev("CV1.app.dev.faults."+fault)
+        expect(page.locator('[data-v="state"]')).to_have_text(state)
+        low=ev("CV1.app.patient.vitals.spo2")
+        assert low<initial
+        expect(page.locator("#v-alarm")).not_to_be_empty()
+        click("alarmlist")
+        advance(50)
+        assert not ev("CV1.app.dev.faults."+fault)
+        expect(page.locator('[data-v="state"]')).to_have_text("Вентиляция выполняется")
+        assert ev("CV1.app.patient.vitals.spo2")>low
+    test("prep",prep)
+    test("newpatient",newpatient)
+    test("alarms05",auto)
+    for id,fault,state in (("disconnect05","disc","Разъединение контура"),("pressure05","kink","Повышенное сопротивление"),("oxygen05","o2Lost","Проблема подачи кислорода")):
+        test(id,lambda: emergency(fault,state))
+    page.goto(base)
+    page.locator('[data-view="ref"]').click()
+    page.locator('[data-rs="params"]').click()
+    expect(page.locator("#ref-body")).to_contain_text("Apnea Tinsp")
+    page.locator('[data-view="quiz"]').click()
+    page.locator('[data-qz="start"]').first.click()
+    page.locator('[data-qz="opt"]').first.click()
+    expect(page.locator('[data-qz="next"]')).to_be_visible()
+
+    page.goto(base)
+    page.set_viewport_size({"width": 1050, "height": 580})
+    fit = ev("CV1.deviceViewport().scale")
+    page.locator('[data-device-view="scroll"]').click()
+    assert ev("CV1.deviceViewport().scale") == 1
+    page.locator('[data-device-view="fit"]').click()
+    assert ev("CV1.deviceViewport().scale") == fit < 1
+
+    start("alarms05")
+    click("mode")
+    click("mode-pick:APRV")
+    click("mode-ok")
+    expect(page.locator('[data-act="param:tlow"]')).to_be_visible()
+    expect(page.locator('[data-act="param:tv"]')).to_have_count(0)
+    click("mode")
+    click("mode-pick:CPAP/PSV")
+    click("mode-ok")
+    expect(page.locator('[data-act="param:apneaTinsp"]')).to_be_visible()
+    print("Desktop resize and mode-specific controls OK", flush=True)
+
+    mobile=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,device_scale_factor=3)
+    mobile.on("pageerror",lambda e: errors.append(str(e)))
+    mobile.goto(base)
+    expect(mobile.locator('[data-device-view="fit"]')).to_have_attribute("aria-pressed","true")
+    fit=mobile.evaluate("CV1.deviceViewport()")
+    assert fit["scale"]<1 and fit["deviceWidth"]<=fit["viewport"]
+    assert mobile.evaluate("document.documentElement.scrollWidth===innerWidth")
+    mobile.locator('[data-device-view="scroll"]').tap()
+    scroll=mobile.evaluate("CV1.deviceViewport()")
+    assert scroll["scale"]==1 and scroll["scrollWidth"]>scroll["viewport"]
+    mobile.locator("#device-fit").evaluate("el=>el.scrollLeft=80")
+    assert mobile.evaluate("CV1.deviceViewport().scrollLeft")>0
+    mobile.reload()
+    expect(mobile.locator('[data-device-view="scroll"]')).to_have_attribute("aria-pressed","true")
+    mobile.locator('[data-device-view="fit"]').tap()
+    mobile.locator('[data-view="scen"]').tap()
+    expect(mobile.locator('[data-sc="start"]')).to_have_count(6)
+    mobile.locator('[data-sc="start"][data-id="alarms05"]').tap()
+    expect(mobile.locator("#card-patient")).to_be_visible()
+    print("Mobile 390x844, touch, fit, scroll and persistence OK",flush=True)
+    assert not errors, errors
+    assert not failures, failures

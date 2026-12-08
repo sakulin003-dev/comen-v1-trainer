@@ -7,7 +7,7 @@
   'use strict';
   const CV1 = (G.CV1 = G.CV1 || {});
   const D = CV1.DATA, E = CV1.ENGINE;
-  const { PARAMS, MODES, ALARMS, PRI } = D;
+  const { PARAMS, MODES, ALARMS, PRI, LIMIT_DEFS, LIMIT_VALUES, nextValue } = D;
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -25,18 +25,6 @@
     ppeak: ['PAW_HIGH', 'PAW_LOW'], peep: ['PEEP_HIGH', 'PEEP_LOW'], fio2: ['FIO2_HIGH', 'FIO2_LOW', 'O2_SUPPLY'],
     tve: ['TVE_HIGH', 'TVE_LOW', 'TV_NOT_REACHED'], mve: ['MV_HIGH', 'MV_LOW'], ftotal: ['FTOT_HIGH', 'FTOT_LOW', 'APNEA'],
   };
-
-  const LIMIT_DEFS = [
-    { key: 'pawHigh', label: 'Paw ↑', ru: 'Давление, верхний предел', unit: 'смH₂O', min: 5, max: 80, step: 1 },
-    { key: 'pawLow',  label: 'Paw ↓', ru: 'Давление, нижний предел',  unit: 'смH₂O', min: 0, max: 60, step: 1, off: true },
-    { key: 'tveHigh', label: 'TVe ↑', ru: 'Выдыхаемый ДО, верхний',   unit: 'мл', min: 20, max: 4400, stepFn: v => (v < 100 ? 5 : v < 1000 ? 10 : 50), off: true },
-    { key: 'tveLow',  label: 'TVe ↓', ru: 'Выдыхаемый ДО, нижний',    unit: 'мл', min: 20, max: 2200, stepFn: v => (v < 100 ? 5 : v < 1000 ? 10 : 50), off: true },
-    { key: 'mvHigh',  label: 'MV ↑',  ru: 'Минутная вентиляция, верхний', unit: 'л/мин', min: 0.1, max: 60, step: 0.1, dec: 1 },
-    { key: 'mvLow',   label: 'MV ↓',  ru: 'Минутная вентиляция, нижний',  unit: 'л/мин', min: 0.1, max: 60, step: 0.1, dec: 1 },
-    { key: 'ftotHigh', label: 'ftotal ↑', ru: 'Общая частота, верхний', unit: '/мин', min: 1, max: 160, step: 1 },
-    { key: 'ftotLow', label: 'ftotal ↓', ru: 'Общая частота, нижний',   unit: '/мин', min: 1, max: 160, step: 1, off: true },
-    { key: 'tapnea',  label: 'Tapnea', ru: 'Время апноэ',              unit: 'с', min: 5, max: 60, step: 1 },
-  ];
 
   /* Обновление HTML без пересоздания узлов, если изменились только числа внутри <span class="cd">.
      Это нужно, чтобы кнопки не заменялись между нажатием и отпусканием мыши. */
@@ -168,7 +156,7 @@
         else this.act('param:' + keys[this.focus]);
       }
     }
-    paramKeys() { return MODES[this.dev.mode].params; }
+    paramKeys() { return this.dev.paramKeys(); }
 
     /* ---------- действия экрана ---------- */
     act(a, el) {
@@ -195,9 +183,10 @@
         case 'cal-close': d.calClose(); break;
         case 'mode': this.openDialog('mode', { sel: d.mode }); break;
         case 'mode-pick': this.dlg.state.sel = rest[0]; this.renderDialog(); break;
-        case 'mode-ok': { const m = this.dlg.state.sel; this.closeDialog(); if (m !== d.mode) d.setMode(m); break; }
+        case 'mode-ok': { const m = this.dlg.state.sel; this.closeDialog(); if (m !== d.mode && !d.setMode(m)) this.toast('Проверьте параметры выбранного режима'); break; }
         case 'param': {
-          const key = rest[0]; const i = this.paramKeys().indexOf(key); if (i >= 0) this.focus = i;
+          const key = rest[0]; const i = this.paramKeys().indexOf(key); if (i < 0) break;
+          this.focus = i;
           this.openDialog('param', { key, val: d.set[key] }); this.renderParams(); break;
         }
         case 'param-step': this.paramStep(parseInt(rest[0], 10)); break;
@@ -243,10 +232,10 @@
       this.renderDialog();
     }
     paramOk() {
-      const st = this.dlg.state, d = this.dev, p = PARAMS[st.key];
+      const st = this.dlg.state, d = this.dev;
       const apply = () => { d.setParam(st.key, st.val); };
-      if (st.key === 'plow' && st.val >= d.set.phigh) { this.toast('Plow должно быть меньше Phigh'); return; }
-      if (st.key === 'phigh' && st.val <= d.set.plow) { this.toast('Phigh должно быть больше Plow'); return; }
+      const error = d.paramError(st.key, st.val);
+      if (error) { this.toast(error); return; }
       if (st.key === 'dpinsp' && st.val > 60) {
         const v = st.val; this.confirm('ΔPinsp выше 60 смH₂O', 'Установлено ΔPinsp = ' + v + ' смH₂O. Подтвердите нажатием ручки. Максимально допустимое ограничение давления — 80 смH₂O.', () => d.setParam('dpinsp', v), 'Подтвердить (ручка)');
         return;
@@ -257,20 +246,23 @@
       const d = this.dev, def = LIMIT_DEFS.find(x => x.key === key); if (!def) return;
       let v = d.lim[key];
       if (op === 'off') {
-        if (v == null) d.lim[key] = this.limitMem[key] != null ? this.limitMem[key] : def.min;
-        else { this.limitMem[key] = v; d.lim[key] = null; }
-        d.addLog('action', 'Предел ' + def.label + (d.lim[key] == null ? ': OFF' : ': ' + d.lim[key]));
+        if (v == null) {
+          const remembered = this.limitMem[key] ?? def.min;
+          const restored = LIMIT_VALUES[key].includes(remembered) ? remembered : nextValue(key, remembered, def.high ? 1 : -1);
+          if (!d.setLimit(key, restored)) this.toast('Проверьте соотношение пределов и заданное давление вдоха');
+        } else if (d.setLimit(key, null)) this.limitMem[key] = v;
       } else {
         const dir = parseInt(op, 10);
-        if (v == null) v = this.limitMem[key] != null ? this.limitMem[key] : def.min;
-        const st = def.stepFn ? def.stepFn(dir > 0 ? v : v - 1e-6) : def.step;
-        let n = v + dir * st; const dec = def.dec || 0;
-        n = clamp(Math.round(n * Math.pow(10, dec)) / Math.pow(10, dec), def.min, def.max);
+        if (v == null) v = this.limitMem[key] ?? def.min;
+        const n = nextValue(key, v, dir);
         if (key === 'pawHigh' && n > 60 && v <= 60) {
-          this.confirm('Paw ↑ выше 60 смH₂O', 'Рекомендуется устанавливать верхний предел давления не выше 60 смH₂O. Подтвердить значение ' + n + '?', () => { d.lim.pawHigh = n; d.addLog('action', 'Предел Paw ↑ = ' + n); this.openDialog('limits', {}); }, 'Подтвердить (ручка)', () => this.openDialog('limits', {}));
+          this.confirm('Paw ↑ выше 60 смH₂O', 'Подтвердите значение ' + n + '?', () => {
+            d.setLimit(key, n);
+            this.openDialog('limits', {});
+          }, 'Подтвердить (ручка)', () => this.openDialog('limits', {}));
           return;
         }
-        d.lim[key] = n; d.addLog('action', 'Предел ' + def.label + ' = ' + n);
+        if (!d.setLimit(key, n)) this.toast('Проверьте соотношение пределов и заданное давление вдоха');
       }
       this.renderDialog();
     }

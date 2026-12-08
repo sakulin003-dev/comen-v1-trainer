@@ -66,14 +66,15 @@
         const p = D.PARAMS[k];
         let range = '—';
         if (p.bool) range = 'Вкл / Выкл';
-        else if (p.list) range = 'по списку отношений';
+        else if (p.list) range = p.fmt(p.list[0]) + ' … ' + p.fmt(p.list.at(-1));
         else if (p.min != null) range = p.min + ' … ' + p.max + (p.special ? ' (или ' + p.special.label + ')' : '');
         let def = '—';
-        if (p.def != null && typeof p.def !== 'function') def = p.bool ? (p.def ? 'Вкл' : 'Выкл') : String(p.def);
+        if (p.def != null) def = D.formatParam(p, p.def);
+        if (['tv', 'f', 'tinsp', 'exp', 'tvapnea', 'fapnea', 'apneaTinsp'].includes(k)) def = 'По IBW';
         return '<tr><th scope="row">' + esc(p.label) + '</th><td>' + esc(p.ru) + '</td><td>' + esc(range) + (p.unit ? ' ' + esc(p.unit) : '') + '</td><td>' + esc(def) + '</td></tr>';
       }).join('');
       return '<h3 class="card-h2">Параметры вентиляции</h3><div class="tbl-wrap"><table class="ref-tbl wide"><thead><tr><th>Параметр</th><th>Название</th><th>Диапазон</th><th>По умолч.</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-        '<p class="page-p">Диапазоны в тренажёре соответствуют руководству пользователя COMEN V1; значения по умолчанию для TV и f зависят от IBW.</p>';
+        '<p class="page-p">Таблица показывает доступные настройки тренажёра. Источники технической сверки: COMEN V1/V1A, стр. 8-2–8-3 и III-9–III-12. Параметры, требующие уточнения, перечислены в документации проекта.</p>';
     }
 
     secAlarms() {

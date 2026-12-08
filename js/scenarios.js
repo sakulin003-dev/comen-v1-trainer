@@ -307,6 +307,7 @@
       };
       d.addLog('sys', 'Сценарий: ' + def.title);
       this.enter();
+      d.emit('change');
       this.emit();
     }
     enter() {

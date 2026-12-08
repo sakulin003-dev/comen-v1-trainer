@@ -143,6 +143,7 @@
       this.breathCount = 0; this.trigFlash = 0;
     }
     resetMon() {
+      this.autoHistory = [];
       this.mon = { ppeak: null, pmean: null, peep: null, tvi: null, tve: null, mve: null, ftotal: null,
                    cdyn: null, pplat: null, cstat: null, peepi: null, ti: null, te: null };
     }
@@ -182,14 +183,20 @@
       };
     }
     autoLimits() {
-      const m = this.mon, s = this.set;
-      if (m.tve == null) return false;
+      const m = this.mon;
+      if (this.power !== 'vent' || !['tve','mve','ppeak','peep','ftotal'].every(k => Number.isFinite(m[k]))) return false;
+      const history = this.autoHistory.filter(x => this.clock - x.t <= 60).slice(-8);
+      const avg = k => history.length ? history.reduce((a,x)=>a+x[k],0)/history.length : m[k];
       const l = this.lim;
-      l.tveHigh = Math.round(1.5 * m.tve); l.tveLow = Math.max(20, Math.round(0.5 * m.tve));
-      l.mvHigh = r1(1.5 * (m.mve || 0)); l.mvLow = r1(0.5 * (m.mve || 0));
-      const pk = Math.max(m.ppeak || 0, 0);
-      l.pawHigh = Math.round(Math.max(pk + 10, 35)); l.pawLow = Math.round((m.peep ?? s.peep) + 4);
-      l.ftotHigh = Math.min(160, Math.round(1.4 * (m.ftotal || s.f))); l.ftotLow = Math.round(0.6 * (m.ftotal || s.f));
+      l.tveHigh = clamp(Math.round(1.5 * avg('tve')),20,4400);
+      l.tveLow = clamp(Math.round(0.5 * avg('tve')),20,2200);
+      l.mvHigh = clamp(r1(1.5 * avg('mve')),0.1,60);
+      l.mvLow = clamp(r1(0.6 * avg('mve')),0.1,60);
+      l.pawHigh = clamp(Math.round(Math.max(avg('ppeak') + 10,35)),5,80);
+      l.pawLow = clamp(Math.round(avg('peep')),0,60);
+      l.ftotHigh = clamp(Math.round(1.4 * avg('ftotal')),1,160);
+      l.ftotLow = clamp(Math.round(0.6 * avg('ftotal')),1,160);
+      l.tapnea = 15;
       this.addLog('action', 'Автоматическая установка пределов тревог');
       this.emit('change'); return true;
     }
@@ -822,6 +829,8 @@
       const tvAvg = last.reduce((a, x) => a + x.tve, 0) / last.length;
       const ft = m.ftotal != null ? m.ftotal : s.f;
       m.mve = tvAvg * ft / 1000;
+      this.autoHistory.push({t:this.clock,tve:m.tve,mve:m.mve,ppeak:m.ppeak,peep:m.peep,ftotal:ft});
+      if(this.autoHistory.length>8) this.autoHistory.shift();
       // PRVC-адаптация
       const mandKind = MODES[this.mode].mand;
       const maxDp = Math.max(3, this.lim.pawHigh - 10 - s.peep);

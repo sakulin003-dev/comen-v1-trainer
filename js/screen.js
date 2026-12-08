@@ -227,7 +227,7 @@
         case 'standby': this.confirm('Режим ожидания', 'Вентиляция будет остановлена. Убедитесь, что пациенту обеспечена альтернативная вентиляция (мешок Амбу). Перейти в Standby?', () => d.enterStandby(), 'Перейти в Standby'); break;
         case 'confirm-yes': { const fn = this.dlg && this.dlg.state.yes; this.closeDialog(); if (fn) fn(); break; }
         case 'confirm-no': { const fn = this.dlg && this.dlg.state.no; this.closeDialog(); if (fn) fn(); break; }
-        case 'autolim': if (!d.autoLimits()) this.toast('Нет измеренных значений для автоматической установки'); else this.renderDialog(); break;
+        case 'autolim': if (!d.autoLimits()) this.toast('Авто: требуется режим вентиляции и измеренные значения'); else this.renderDialog(); break;
         case 'deflim': d.lim = d.defaultLimits(); d.addLog('action', 'Пределы тревог сброшены по умолчанию'); this.renderDialog(); break;
       }
     }

@@ -14,7 +14,7 @@
           <div class="patient-vital"><small>АД · мм рт. ст.</small><strong data-v="bp">—</strong></div>
           <div class="patient-vital"><small>ЧДД · /мин</small><strong data-v="rr">—</strong></div>
         </div><div class="patient-state" data-v="state"></div>
-        <p class="patient-disclaimer">Показатели и реакции демонстрационные. Не использовать для принятия клинических решений.</p>`;
+        <p class="patient-disclaimer">Показатели и реакции демонстрационные. Состав измерений и точность датчиков требуют проверки. Не использовать для принятия клинических решений.</p>`;
       this.nodes = {};
       root.querySelectorAll('[data-v]').forEach(el => { this.nodes[el.dataset.v] = el; });
       this.torso = root.querySelector('#patient-torso');

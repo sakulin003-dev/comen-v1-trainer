@@ -26,30 +26,79 @@
     return (Math.abs(x - Math.round(x)) < 0.001 ? Math.round(x) : x.toFixed(1)) + ':1';
   }
 
+  const volume = { min: 20, max: 2200, stepFn: v => v < 100 ? 5 : v < 1000 ? 10 : 50 };
+  const time = { dec: 2, stepFn: v => v < 1 ? 0.01 : v < 3 ? 0.05 : 0.1 };
+  const frequency = { min: 1, max: 80, step: 1 };
   const PARAMS = {
     o2:     { label: 'O₂',      ru: 'Концентрация O₂',        unit: '%',      min: 21,  max: 100,  step: 1,  def: 50 },
     dpinsp: { label: 'ΔPinsp',  ru: 'Давление вдоха над PEEP', unit: 'смH₂O',  min: 3,   max: 65,   step: 1,  def: 15 },
     dpsupp: { label: 'ΔPsupp',  ru: 'Поддержка давлением',     unit: 'смH₂O',  min: 0,   max: 65,   step: 1,  def: 10 },
-    tv:     { label: 'TV',      ru: 'Дыхательный объём',       unit: 'мл',     min: 20,  max: 2200, def: 490,
-              stepFn: v => (v < 100 ? 5 : v < 1000 ? 10 : 50) },
-    f:      { label: 'f',       ru: 'Частота дыхания',         unit: '/мин',   min: 1,   max: 80,   step: 1,  def: 10 },
+    tv:     { label: 'TV',      ru: 'Дыхательный объём',       unit: 'мл',     ...volume, def: 490 },
+    f:      { label: 'f',       ru: 'Частота дыхания',         unit: '/мин',   ...frequency, def: 10 },
     ie:     { label: 'I:E',     ru: 'Соотношение вдох:выдох',  unit: '',       list: IE_LIST, def: 2, fmt: fmtIE },
-    tinsp:  { label: 'Tinsp',   ru: 'Время вдоха',            unit: 'с',      min: 0.1, max: 12,   dec: 2, def: 1.0,
-              stepFn: v => (v < 1 ? 0.01 : v < 3 ? 0.05 : 0.1) },
+    tinsp:  { label: 'Tinsp',   ru: 'Время вдоха',            unit: 'с',      min: 0.1, max: 12, ...time, def: 2 },
     peep:   { label: 'PEEP',    ru: 'ПДКВ',                   unit: 'смH₂O',  min: 0,   max: 40,   step: 1,  def: 3 },
-    ftrig:  { label: 'F-Trig',  ru: 'Триггер по потоку',      unit: 'л/мин',  min: 1,   max: 20,   step: 0.1, dec: 1, def: 5.0, special: { value: 0, label: 'Выкл' } },
+    ftrig:  { label: 'F-Trig',  ru: 'Триггер по потоку',      unit: 'л/мин',  min: 1,   max: 20,   stepFn: v => v < 2 ? 0.1 : 0.5, dec: 1, def: 5.0, special: { value: 0, label: 'Выкл' } },
     tslope: { label: 'Tslope',  ru: 'Время нарастания',       unit: 'мс',     min: 0,   max: 2000, step: 50, def: 200 },
     exp:    { label: 'Exp%',    ru: 'Экспираторный триггер',  unit: '%',      min: 5,   max: 80,   step: 5,  def: 25, special: { value: 0, label: 'Авто' } },
     phigh:  { label: 'Phigh',   ru: 'Высокое давление',       unit: 'смH₂O',  min: 0,   max: 65,   step: 1,  def: 20 },
     plow:   { label: 'Plow',    ru: 'Низкое давление',        unit: 'смH₂O',  min: 0,   max: 40,   step: 1,  def: 5 },
-    thigh:  { label: 'Thigh',   ru: 'Время высокого давления', unit: 'с',     min: 0.5, max: 30,   step: 0.1, dec: 1, def: 3.0 },   // учебное допущение
-    tlow:   { label: 'Tlow',    ru: 'Время сброса',           unit: 'с',      min: 0.2, max: 10,   step: 0.1, dec: 1, def: 0.8 },   // учебное допущение
+    thigh:  { label: 'Thigh',   ru: 'Время высокого давления', unit: 'с',     min: 0.1, max: 40, ...time, def: 3 },
+    tlow:   { label: 'Tlow',    ru: 'Время сброса',           unit: 'с',      min: 0.2, max: 40, ...time, def: 0.8 },
     assist: { label: 'Assist Trig', ru: 'Триггер вспомогательных вдохов', unit: '', bool: true, def: true },
     apneaVent: { label: 'Apnea Vent', ru: 'Апноэ-вентиляция', unit: '', bool: true, def: true },
-    tvapnea: { label: 'TVapnea', ru: 'ДО при апноэ',          unit: 'мл',     min: 20,  max: 2200, def: 490,
-              stepFn: v => (v < 100 ? 5 : v < 1000 ? 10 : 50) },
-    fapnea: { label: 'fapnea',  ru: 'Частота при апноэ',      unit: '/мин',   min: 1,   max: 80,   step: 1,  def: 10 },
+    timax: { label: 'Timax', ru: 'Максимальное время спонтанного вдоха', unit: 'с', min: 1, max: 3, step: 0.05, dec: 2, def: 3 },
+    apneaTinsp: { label: 'Apnea Tinsp', ru: 'Время вдоха при апноэ', unit: 'с', min: 0.1, max: 12, ...time, def: 2 },
+    tvapnea: { label: 'TVapnea', ru: 'ДО при апноэ',          unit: 'мл',     ...volume, def: 490 },
+    fapnea: { label: 'fapnea',  ru: 'Частота при апноэ',      unit: '/мин',   ...frequency, def: 10 },
   };
+
+  // Appendix III, pages III-15–III-16. Defaults and Auto factors are from Appendix IV.
+  const alarmVolumeStep = v => v < 500 ? 5 : v < 1000 ? 10 : 50;
+  const minuteVolumeStep = v => v < 1 ? .1 : v < 10 ? .5 : 1;
+  const LIMIT_DEFS = [
+    { key: 'pawHigh', label: 'Paw ↑', ru: 'Давление, верхний предел', unit: 'смH₂O', min: 5, max: 75, step: 1, def: 50, pair: 'pawLow', high: true },
+    { key: 'pawLow', label: 'Paw ↓', ru: 'Давление, нижний предел', unit: 'смH₂O', min: 1, max: 74, step: 1, off: true, def: null, pair: 'pawHigh' },
+    { key: 'tveHigh', label: 'TVe ↑', ru: 'Выдыхаемый ДО, верхний', unit: 'мл', min: 10, max: 3000, stepFn: alarmVolumeStep, off: true, pair: 'tveLow', high: true },
+    { key: 'tveLow', label: 'TVe ↓', ru: 'Выдыхаемый ДО, нижний', unit: 'мл', min: 10, max: 3000, stepFn: alarmVolumeStep, off: true, pair: 'tveHigh' },
+    { key: 'mvHigh', label: 'MV ↑', ru: 'Минутная вентиляция, верхний', unit: 'л/мин', min: .2, max: 50, stepFn: minuteVolumeStep, dec: 1, pair: 'mvLow', high: true },
+    { key: 'mvLow', label: 'MV ↓', ru: 'Минутная вентиляция, нижний', unit: 'л/мин', min: .1, max: 49, stepFn: minuteVolumeStep, dec: 1, pair: 'mvHigh' },
+    { key: 'ftotHigh', label: 'ftotal ↑', ru: 'Общая частота, верхний', unit: '/мин', min: 1, max: 100, step: 1, pair: 'ftotLow', high: true },
+    { key: 'ftotLow', label: 'ftotal ↓', ru: 'Общая частота, нижний', unit: '/мин', min: 1, max: 99, step: 1, off: true, def: null, pair: 'ftotHigh' },
+    { key: 'tapnea', label: 'Tapnea', ru: 'Время апноэ', unit: 'с', min: 15, max: 60, step: 5, def: 15 },
+  ];
+  const LIMITS = Object.fromEntries(LIMIT_DEFS.map(def => [def.key, def]));
+
+  function valuesFor(def) {
+    if (def.bool) return [false, true];
+    if (def.list) return def.list;
+    const values = def.special ? [def.special.value] : [];
+    for (let value = def.min; value < def.max;) {
+      values.push(value);
+      value = round(value + (def.stepFn ? def.stepFn(value) : def.step), def.dec ?? 0);
+    }
+    return [...values, def.max];
+  }
+
+  const PARAM_VALUES = Object.fromEntries(Object.entries(PARAMS).map(([key, def]) => [key, valuesFor(def)]));
+  const LIMIT_VALUES = Object.fromEntries(LIMIT_DEFS.map(def => [def.key, valuesFor(def)]));
+
+  function nextValue(key, value, direction) {
+    const def = LIMITS[key] ?? PARAMS[key];
+    if (def.bool) return !value;
+    const values = LIMIT_VALUES[key] ?? PARAM_VALUES[key];
+    const ascending = !def.list;
+    const later = (a, b) => ascending ? a > b : a < b;
+    if (direction > 0) return values.find(candidate => later(candidate, value)) ?? values.at(-1);
+    return values.findLast(candidate => later(value, candidate)) ?? values[0];
+  }
+
+  function formatParam(def, value) {
+    if (def.bool) return value ? 'Вкл' : 'Выкл';
+    if (def.list) return def.fmt(value);
+    if (def.special && value === def.special.value) return def.special.label;
+    return def.dec == null ? String(value) : Number(value).toFixed(def.dec);
+  }
 
   /* ---------- Режимы вентиляции (раздел 4 руководства) ---------- */
   const MODES = {
@@ -69,7 +118,7 @@
       kind: 'cpap',
       ru: 'CPAP / поддержка давлением',
       desc: 'PSV подаёт поддержку, когда усилие пациента достигает порога триггера; вдох заканчивается по экспираторному триггеру. CPAP поддерживает постоянное положительное давление, частоту и объём определяет пациент. При отсутствии вдохов дольше Tapnea включается резервная апноэ-вентиляция.',
-      params: ['o2', 'peep', 'dpsupp', 'ftrig', 'exp', 'tslope', 'apneaVent', 'tvapnea', 'fapnea'],
+      params: ['o2', 'peep', 'dpsupp', 'ftrig', 'exp', 'tslope', 'apneaVent', 'tvapnea', 'fapnea', 'apneaTinsp'],
     },
     'PRVC': {
       kind: 'ac', mand: 'prvc',
@@ -87,7 +136,7 @@
       kind: 'duo',
       ru: 'Двухуровневое положительное давление',
       desc: 'Чередует два уровня положительного давления; пациент может дышать на обоих уровнях. В учебной модели поддержка давлением на нижнем уровне не моделируется.',
-      params: ['o2', 'phigh', 'plow', 'f', 'thigh', 'ftrig', 'tslope'],
+      params: ['o2', 'phigh', 'peep', 'f', 'thigh', 'ftrig', 'tslope'],
     },
     'APRV': {
       kind: 'aprv',
@@ -99,9 +148,23 @@
       kind: 'psvst',
       ru: 'Поддержка давлением, спонтанный/принудительный (S/T)',
       desc: 'Поддержка давлением начинается при достижении триггера. Если триггера нет в течение максимального цикла (60 с / f), запускается принудительный вдох по f и Tinsp.',
-      params: ['o2', 'dpsupp', 'f', 'tinsp', 'peep', 'ftrig', 'exp', 'tslope'],
+      params: ['o2', 'dpsupp', 'f', 'tinsp', 'peep', 'ftrig', 'exp', 'tslope', 'timax'],
     },
   };
+
+  const QUICK = {
+    70: { ibw: 70, tv: 490, f: 10, ptype: 'adult' },
+    25: { ibw: 25, tv: 180, f: 15, ptype: 'pediatric' },
+    10: { ibw: 10, tv: 70,  f: 20, ptype: 'infant' },
+  };
+
+  function newPatientTiming(ibw) {
+    const bands = [[6, 35, .57], [9, 25, .8], [20, 20, 1], [30, 15, 1.3],
+      [40, 14, 1.4], [60, 12, 1.7], [Infinity, 10, 2]];
+    const [, f, tinsp] = bands.find(([upper]) => ibw < upper);
+    const exp = ibw < 9 ? 10 : ibw < 15 ? 15 : ibw <= 30 ? 20 : 25;
+    return { f, tinsp, exp, fapnea: f, apneaTinsp: tinsp };
+  }
 
   /* ---------- Тревоги (раздел 3 руководства) ---------- */
   // pri: H — высокий, M — средний, L — низкий
@@ -225,9 +288,11 @@
     ],
     defaults: [
       ['Режим (новый пациент)', 'P-A/C'], ['O₂', '50 %'], ['ΔPinsp', '15 смH₂O'], ['f', '10/мин'], ['I:E', '1:2'], ['PEEP', '3 смH₂O'],
-      ['Assist Trig', 'Вкл'], ['F-Trig', '5,0 л/мин'], ['Tslope', '0,20 с'], ['Sigh', 'Выкл'],
+      ['Assist Trig', 'Вкл в тренажёре'], ['F-Trig', '5,0 л/мин в тренажёре'], ['Tslope', '0,20 с'], ['Sigh', 'Выкл'],
       ['Quick Vent', 'PRVC, O₂ 50 %, PEEP 3, I:E 1:2, TVe/IBW 7 мл/кг'],
-      ['Quick Vent IBW 70 кг', 'TV 490 мл, f 10/мин'], ['Quick Vent IBW 25 кг', 'TV 180 мл, f 15/мин'], ['Quick Vent IBW 10 кг', 'TV 70 мл, f 20/мин'],
+      ...[70, 25, 10].map(ibw => [
+        'Quick Vent IBW ' + ibw + ' кг', 'TV ' + QUICK[ibw].tv + ' мл, f ' + QUICK[ibw].f + '/мин',
+      ]),
     ],
     alarmDefaults: [
       ['TVe высокий', 'TV × 2'], ['TVe низкий', 'TV ÷ 2'], ['MV высокий', 'TV × f × 3/2'], ['MV низкий', 'TV × f × 1/2'],
@@ -238,7 +303,7 @@
     autoLimits: [
       ['TVe высокий', '1,5 × TVe'], ['TVe низкий', '0,5 × TVe'], ['MV высокий', '1,5 × измеренная MVe'], ['MV низкий', '0,6 × измеренная MVe'],
       ['Paw высокий', 'среднее Ppeak + 10 или 35 смH₂O — что больше'], ['Paw низкий', 'измеренный PEEP'],
-      ['ftotal высокий', '1,4 × измеренная ftotal, не более 160'], ['ftotal низкий', '0,6 × измеренная ftotal'],
+      ['ftotal высокий', '1,4 × измеренная ftotal, с ограничением диапазоном настройки'], ['ftotal низкий', '0,6 × измеренная ftotal'],
     ],
     tools: [
       ['Ручной вдох', 'На выдохе, нажать и отпустить кнопку. Недоступен в Standby и CPAP (кроме апноэ-вентиляции).'],
@@ -269,5 +334,39 @@
     ],
   };
 
-  CV1.DATA = { PARAMS, MODES, ALARMS, PRI, REFERENCE, IE_LIST, fmtIE, round };
+  const EXPERIMENTAL = {
+    params: {
+      ftrig: 'Заводское значение F-Trig и срабатывание на аппарате требуют проверки. В тренажёре по умолчанию 5,0 л/мин.',
+      assist: 'Заводское состояние и временное окно Assist Trig требуют проверки.',
+      tv: 'Расчёт и округление TV по IBW требуют проверки.',
+      tvapnea: 'Резерв по объёму доступен в учебной модели CPAP/PSV. Матрица резервных режимов требует проверки.',
+      fapnea: 'Доступность частоты резерва в других режимах требует проверки.',
+      apneaTinsp: 'В тренажёре доступна настройка времени резерва CPAP/PSV. Вариант Apnea I:E требует проверки.',
+      apneaVent: 'Логика резерва и её доступность за пределами CPAP/PSV требуют проверки.',
+      timax: 'Начальное значение Timax и доступность в NIV требуют проверки.',
+      dpsupp: 'Название и доступность управления поддержкой в PSV-S/T и DuoVent требуют проверки.',
+      peep: 'Обозначение нижнего давления в DuoVent требует проверки.',
+      plow: 'В тренажёре Plow доступен в APRV; в описании DuoVent также встречается Plow.',
+      phigh: 'Начальные значения по IBW и ограничение относительно Paw ↑ требуют проверки.',
+      thigh: 'Значения по IBW для APRV и варианты времени DuoVent требуют проверки.',
+      tlow: 'Начальные значения APRV и доступность отдельной настройки DuoVent требуют проверки.',
+      exp: 'Auto Exp% использует учебное значение. В DuoVent переключение по триггеру выдоха не моделируется.',
+      tinsp: 'Альтернативное задание времени в P-A/C, PRVC и DuoVent требует проверки.',
+      ie: 'Доступность альтернативы Tinsp и Apnea I:E требует проверки.',
+    },
+    modes: {
+      'P-SIMV': 'Резервная апноэ-вентиляция требует проверки и пока не реализована в этом режиме.',
+      'PRVC-SIMV': 'Резервная апноэ-вентиляция требует проверки и пока не реализована в этом режиме.',
+      'CPAP/PSV': 'Резерв по объёму моделируется. Резерв по давлению и NIV требуют проверки.',
+      DuoVent: 'Нижнее давление, поддержка на нижнем уровне, триггерные окна и резерв требуют проверки.',
+      APRV: 'Начальные времена по IBW, ограничение давления и резерв требуют проверки.',
+      'PSV-S/T': 'Обозначение давления и начальное значение Timax требуют проверки.',
+    },
+    autoLimits: 'Окно измерений Auto и верхняя граница ftotal требуют проверки. В тренажёре предел Auto ограничен 100/мин.',
+    monitoring: 'Состав измерений и точность датчиков V1/V1A требуют проверки. Виртуальный пациент демонстрирует учебные реакции.',
+    patientSetup: 'Формула TV по IBW, округление и крайние значения групп требуют проверки на аппарате.',
+    missing: 'Режим NIV, резерв по давлению, Sigh, терапия O₂ и часть измерений аппарата в beta не моделируются.',
+  };
+
+  CV1.DATA = { EXPERIMENTAL, PARAMS, MODES, QUICK, LIMIT_DEFS, LIMITS, PARAM_VALUES, LIMIT_VALUES, nextValue, formatParam, newPatientTiming, ALARMS, PRI, REFERENCE, IE_LIST, fmtIE, round };
 })(typeof window !== 'undefined' ? window : globalThis);

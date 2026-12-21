@@ -14,7 +14,7 @@
   'use strict';
   const CV1 = (G.CV1 = G.CV1 || {});
   const D = CV1.DATA;
-  const { PARAMS, MODES, ALARMS } = D;
+  const { PARAMS, MODES, ALARMS, LIMITS, PARAM_VALUES, LIMIT_VALUES, QUICK, nextValue, formatParam, newPatientTiming } = D;
 
   const DT = 0.02;                 // шаг модели, с
   const WAVE_N = 750;              // 15 с при 50 Гц
@@ -30,26 +30,11 @@
   function ptypeFor(ibw) { return ibw > 35 ? 'adult' : ibw > 15 ? 'pediatric' : 'infant'; }
   function tvFor(ibw) {
     const v = 7 * ibw;
-    const q = v < 100 ? 5 : v < 1000 ? 10 : 50;
-    return clamp(Math.round(v / q) * q, 20, 2200);
+    const p = PARAMS.tv;
+    const q = p.stepFn(v);
+    return clamp(Math.round(v / q) * q, p.min, p.max);
   }
-  // Интерполяция по точкам Quick Vent из руководства: 10 кг → 20, 25 кг → 15, 70 кг → 10
-  function fFor(ibw) {
-    const pts = [[10, 20], [25, 15], [70, 10]];
-    if (ibw >= 70) return 10;
-    if (ibw <= 10) return clamp(Math.round(20 + (10 - ibw) * 1.2), 20, 35);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
-      if (ibw <= x1) return Math.round(y0 + (y1 - y0) * (ibw - x0) / (x1 - x0));
-    }
-    return 10;
-  }
-  const QUICK = {
-    70: { ibw: 70, tv: 490, f: 10, ptype: 'adult' },
-    25: { ibw: 25, tv: 180, f: 15, ptype: 'pediatric' },
-    10: { ibw: 10, tv: 70,  f: 20, ptype: 'infant' },
-  };
-
+  function fFor(ibw) { return newPatientTiming(ibw).f; }
   /* ---------- Типовые модели пациента (учебные значения) ---------- */
   const LUNGS = {
     normal: { ru: 'Норма (седатирован)',      C: 45, R: 10, effortRate: 0,  drive: 6 },
@@ -168,18 +153,24 @@
     defaultSet(ibw) {
       const s = {};
       Object.keys(PARAMS).forEach(k => { s[k] = PARAMS[k].def; });
-      s.tv = tvFor(ibw); s.f = fFor(ibw); s.tvapnea = s.tv; s.fapnea = s.f;
+      Object.assign(s, newPatientTiming(ibw));
+      s.tv = s.tvapnea = tvFor(ibw);
       return s;
+    }
+    boundLimit(key, value) {
+      const { min, max } = LIMITS[key];
+      return clamp(value, min, max);
     }
     defaultLimits() {
       const s = this.set, pt = this.patient.ptype;
       const mv = x => Math.ceil(x * 10) / 10;
       return {
-        pawHigh: 50, pawLow: null,
-        tveHigh: clamp(s.tv * 2, 20, 4400), tveLow: Math.max(20, Math.round(s.tv / 2)),
-        mvHigh: mv(s.tv * s.f * 1.5 / 1000), mvLow: mv(s.tv * s.f * 0.5 / 1000),
+        pawHigh: LIMITS.pawHigh.def, pawLow: LIMITS.pawLow.def,
+        tveHigh: this.boundLimit('tveHigh', s.tv * 2), tveLow: this.boundLimit('tveLow', Math.round(s.tv / 2)),
+        mvHigh: this.boundLimit('mvHigh', mv(s.tv * s.f * 1.5 / 1000)),
+        mvLow: this.boundLimit('mvLow', mv(s.tv * s.f * 0.5 / 1000)),
         ftotHigh: pt === 'infant' ? 70 : 40, ftotLow: null,
-        tapnea: 15,
+        tapnea: LIMITS.tapnea.def,
       };
     }
     autoLimits() {
@@ -188,22 +179,30 @@
       const history = this.autoHistory.filter(x => this.clock - x.t <= 60).slice(-8);
       const avg = k => history.length ? history.reduce((a,x)=>a+x[k],0)/history.length : m[k];
       const l = this.lim;
-      l.tveHigh = clamp(Math.round(1.5 * avg('tve')),20,4400);
-      l.tveLow = clamp(Math.round(0.5 * avg('tve')),20,2200);
-      l.mvHigh = clamp(r1(1.5 * avg('mve')),0.1,60);
-      l.mvLow = clamp(r1(0.6 * avg('mve')),0.1,60);
-      l.pawHigh = clamp(Math.round(Math.max(avg('ppeak') + 10,35)),5,80);
-      l.pawLow = clamp(Math.round(avg('peep')),0,60);
-      l.ftotHigh = clamp(Math.round(1.4 * avg('ftotal')),1,160);
-      l.ftotLow = clamp(Math.round(0.6 * avg('ftotal')),1,160);
-      l.tapnea = 15;
+      l.tveHigh = this.boundLimit('tveHigh', Math.round(1.5 * avg('tve')));
+      l.tveLow = this.boundLimit('tveLow', Math.round(0.5 * avg('tve')));
+      l.mvHigh = this.boundLimit('mvHigh', r1(1.5 * avg('mve')));
+      l.mvLow = this.boundLimit('mvLow', r1(0.6 * avg('mve')));
+      l.pawHigh = this.boundLimit('pawHigh', Math.round(Math.max(avg('ppeak') + 10,35)));
+      l.pawLow = avg('peep') < LIMITS.pawLow.min ? null : this.boundLimit('pawLow', Math.round(avg('peep')));
+      l.ftotHigh = this.boundLimit('ftotHigh', Math.round(1.4 * avg('ftotal')));
+      l.ftotLow = this.boundLimit('ftotLow', Math.round(0.6 * avg('ftotal')));
+      if (l.tveHigh <= l.tveLow) l.tveLow = null;
+      if (l.ftotHigh <= l.ftotLow) l.ftotLow = null;
+      if (l.mvHigh <= l.mvLow) l.mvLow = r1(l.mvHigh - LIMITS.mvLow.min);
+      l.tapnea = LIMITS.tapnea.def;
       this.addLog('action', 'Автоматическая установка пределов тревог');
       this.emit('change'); return true;
     }
     setLimit(key, val) {
+      const def = LIMITS[key];
+      if (!def || (val === null ? !def.off : !LIMIT_VALUES[key].includes(val))) return false;
+      const pair = this.lim[def.pair];
+      if (val != null && pair != null && (def.high ? val <= pair : val >= pair)) return false;
+      if (key === 'pawHigh' && this.paramKeys().includes('dpinsp') && val < this.set.dpinsp + 5) return false;
       this.lim[key] = val;
       this.addLog('action', 'Предел ' + key + ' = ' + (val == null ? 'OFF' : val));
-      this.emit('change');
+      this.emit('change'); return true;
     }
 
     /* ---------- Питание ---------- */
@@ -255,20 +254,24 @@
       const q = QUICK[ibwKey]; if (!q) return false;
       this.patient = { sex: 'm', height: null, ibw: q.ibw, ptype: q.ptype };
       this.set = this.defaultSet(q.ibw);
-      Object.assign(this.set, { tv: q.tv, f: q.f, tvapnea: q.tv, fapnea: q.f, ie: 2, peep: 3, o2: 50 });
+      Object.assign(this.set, { tv: q.tv, f: q.f, tvapnea: q.tv, fapnea: q.f });
       this.mode = 'PRVC';
       this.lim = this.defaultLimits();
       this.beginVent('Quick Vent, IBW ' + q.ibw + ' кг: PRVC, TV ' + q.tv + ' мл, f ' + q.f);
       return true;
     }
     startNew(cfg) {
-      if (this.power !== 'standby') return false;
+      const mode = cfg.mode || 'P-A/C';
+      if (this.power !== 'standby' || !Object.hasOwn(MODES, mode)) return false;
       const ibw = clamp(cfg.ibw != null ? cfg.ibw : ibwFor(cfg.sex, cfg.height), 3, 139);
+      const set = this.defaultSet(ibw);
+      if (mode === 'DuoVent') set.thigh = set.tinsp;
+      if (this.settingsError(mode, set)) return false;
       this.patient = { sex: cfg.sex, height: cfg.height || null, ibw, ptype: cfg.ptype || ptypeFor(ibw) };
-      this.set = this.defaultSet(ibw);
-      this.mode = cfg.mode || 'P-A/C';
+      this.set = set;
+      this.mode = mode;
       this.lim = this.defaultLimits();
-      this.beginVent('New Patient: ' + this.mode + ', IBW ' + ibw + ' кг, тип ' + this.patient.ptype);
+      this.beginVent('New Patient: ' + this.mode + ', IBW ' + ibw.toFixed(1) + ' кг, тип ' + this.patient.ptype);
       return true;
     }
     startLast() {
@@ -282,8 +285,8 @@
       this.power = 'vent'; this.chk = null; this.cal = null;
       this.resetVent(); this.resetMon(); this.resetWave();
       this.fio2 = this.faults.o2Lost ? 21 : this.set.o2;
-      this.V = this.set.peep * this.lung.C;         // равновесие при PEEP
-      this.paw = this.set.peep;
+      this.V = this.basePressure * this.lung.C;         // равновесие при PEEP
+      this.paw = this.basePressure;
       this.alarms = {}; this.inactive = [];
       this.addLog('action', 'Запуск вентиляции — ' + text);
       this.emit('startvent'); this.emit('change');
@@ -296,42 +299,42 @@
     }
 
     /* ---------- Параметры вентиляции ---------- */
-    stepParam(key, v, dir) {
-      const p = PARAMS[key];
-      if (p.bool) return !v;
-      if (p.list) {
-        let i = p.list.reduce((b, x, j) => (Math.abs(x - v) < Math.abs(p.list[b] - v) ? j : b), 0);
-        i = clamp(i + (dir > 0 ? -1 : 1), 0, p.list.length - 1);   // список убывает по r = E/I
-        return p.list[i];
-      }
-      if (p.special && v === p.special.value) return dir > 0 ? p.min : v;
-      let st = p.stepFn ? p.stepFn(dir > 0 ? v : v - 1e-6) : p.step;
-      let n = v + dir * st;
-      if (p.special && n < p.min) return p.special.value;
-      const dec = p.dec != null ? p.dec : 0;
-      return clamp(Math.round(n * Math.pow(10, dec)) / Math.pow(10, dec), p.min, p.max);
+    paramKeys() {
+      return MODES[this.mode].params.filter(key => this.set.apneaVent || !['tvapnea', 'fapnea', 'apneaTinsp'].includes(key));
+    }
+    stepParam(key, value, direction) { return nextValue(key, value, direction); }
+    settingsError(mode, set) {
+      const kind = MODES[mode].kind;
+      if (kind === 'aprv' && set.phigh <= set.plow) return 'Plow должно быть меньше Phigh';
+      if (kind === 'duo' && set.phigh <= set.peep) return 'PEEP должно быть меньше Phigh';
+      if ((kind === 'simv' || kind === 'psvst') && set.tinsp >= 60 / set.f) return 'Tinsp должно быть меньше длительности цикла 60 / f';
+      if (kind === 'duo' && set.thigh > 60 / set.f - .2) return 'Thigh должно оставлять не менее 0,20 с для фазы низкого давления в учебной модели';
+      if (kind === 'cpap' && set.apneaVent && set.apneaTinsp >= 60 / set.fapnea) return 'Apnea Tinsp должно быть меньше длительности цикла 60 / fapnea';
+      return '';
+    }
+    paramError(key, value) {
+      if (!this.paramKeys().includes(key)) return 'Параметр недоступен в текущем режиме';
+      if (!PARAM_VALUES[key].includes(value)) return 'Значение вне допустимого диапазона или шага';
+      return this.settingsError(this.mode, { ...this.set, [key]: value });
     }
     setParam(key, val) {
+      if (this.paramError(key, val)) return false;
       this.set[key] = val;
-      if (key === 'tv' || key === 'f') { /* пределы по умолчанию не пересчитываются автоматически */ }
-      if (this.mode === 'PRVC' || this.mode === 'PRVC-SIMV') { if (key === 'tv') this.prvc.n = Math.min(this.prvc.n, 3); }
-      const p = PARAMS[key];
-      this.addLog('action', 'Параметр ' + p.label + ' = ' + this.fmtParam(key, val));
+      if (key === 'tv' && MODES[this.mode].mand === 'prvc') this.prvc.n = Math.min(this.prvc.n, 3);
+      if (key === 'apneaVent' && !val) this.apnea = { on: false, spont: 0 };
+      this.addLog('action', 'Параметр ' + PARAMS[key].label + ' = ' + this.fmtParam(key, val));
       this.emit('change');
+      return true;
     }
-    fmtParam(key, v) {
-      const p = PARAMS[key];
-      if (p.bool) return v ? 'Вкл' : 'Выкл';
-      if (p.list) return p.fmt(v);
-      if (p.special && v === p.special.value) return p.special.label;
-      return (p.dec != null ? Number(v).toFixed(p.dec) : String(v));
-    }
+    fmtParam(key, v) { return formatParam(PARAMS[key], v); }
     setMode(m) {
-      if (!MODES[m] || this.power !== 'vent') return false;
+      if (!Object.hasOwn(MODES, m) || this.power !== 'vent' || this.settingsError(m, this.set)) return false;
       this.mode = m;
       this.prvc = { dp: 5, n: 0 }; this.apnea = { on: false, spont: 0 };
       this.ph = 'exp'; this.phT = 0; this.cycT = 0; this.spontGap = 0; this.noBreathT = 0; this.cur = null;
       this.holdReq = false; this.ehReq = false;
+      this.breaths = []; this.breathTimes = []; this.cnt = {}; this.apneaEndT = 0;
+      this.resetMon();
       this.addLog('action', 'Режим вентиляции: ' + m);
       this.emit('change'); return true;
     }
@@ -374,6 +377,7 @@
 
     /* ---------- Респираторные инструменты ---------- */
     get kind() { return MODES[this.mode].kind; }
+    get basePressure() { return this.kind === 'aprv' ? this.set.plow : this.set.peep; }
     get isCpapNoApnea() { return this.kind === 'cpap' && !this.apnea.on; }
     manualBreath() {
       if (this.power !== 'vent') return { ok: false, msg: 'Недоступно в режиме ожидания' };
@@ -641,9 +645,8 @@
     }
 
     pressureCmd() {
-      const s = this.set, k = this.kind;
-      const twoLevel = k === 'duo' || k === 'aprv';
-      const base = twoLevel ? s.plow : s.peep;
+      const s = this.set;
+      const base = this.basePressure;
       if (this.ph === 'hold' || this.ph === 'ehold') return this.V / this.lung.C;
       if (this.ph === 'insp') {
         const tau = Math.max(s.tslope / 1000 / 3, 0.006);
@@ -690,7 +693,7 @@
         if (type === 'ps') {
           const ex = s.exp > 0 ? s.exp / 100 : 0.25;
           this.peakFlow = Math.max(this.peakFlow, this.flow * 60);
-          const tmax = this.patient.ptype === 'adult' ? 4 : 1.5;
+          const tmax = k === 'psvst' ? s.timax : this.patient.ptype === 'adult' ? 4 : 1.5;
           if (this.phT > 0.25 && (this.flow * 60) <= ex * this.peakFlow) end = true;
           if (this.phT >= tmax) end = true;
         } else if (this.phT >= this.Ti) end = true;
@@ -770,9 +773,9 @@
         dp = s.dpsupp; Ti = 99; this.spontGap = 0;
         if (this.apnea.on) { this.apnea.spont++; if (this.apnea.spont >= 2) { this.apnea.on = false; this.apneaEndT = 10; this.addLog('sim', 'Апноэ-вентиляция завершена'); } }
       } else if (type === 'apnea') {
-        dp = Math.min(this.prvcA.dp, maxDp); Ti = 1.0;
+        dp = Math.min(this.prvcA.dp, maxDp); Ti = s.apneaTinsp;
       } else if (type === 'level') {
-        dp = s.phigh - s.plow; Ti = s.thigh; this.cycT = 0; this.spontGap = 0;
+        dp = s.phigh - this.basePressure; Ti = s.thigh; this.cycT = 0; this.spontGap = 0;
       } else { // mand / manual
         this.cycT = 0;
         if (k === 'psvst') { dp = s.dpsupp; Ti = s.tinsp; }
@@ -780,7 +783,7 @@
           dp = mandKind === 'prvc' ? Math.min(this.prvc.dp, maxDp) : s.dpinsp;
           Ti = (k === 'ac') ? tc / (1 + s.ie) : s.tinsp;
         }
-        if (type === 'manual' && k === 'cpap') { dp = Math.min(this.prvcA.dp, maxDp); Ti = 1.0; }
+        if (type === 'manual' && k === 'cpap') { dp = Math.min(this.prvcA.dp, maxDp); Ti = s.apneaTinsp; }
         this.spontGap = 0;
       }
       this.dpUsed = Math.max(0, dp);
